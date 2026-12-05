@@ -256,11 +256,6 @@ def get_font(font_path, font_size):
 # OCR PAKAI GEMINI AI (LOGIKA SAMA DENGAN VERSI COLAB)
 # ============================================================
 # ============================================================
-
-# ============================================================
-# OCR PAKAI GEMINI AI
-# ============================================================
-
 GEMINI_MODEL_NAME = "gemini-flash-lite-latest"
 
 
@@ -336,7 +331,7 @@ def ocr_extract_text_gemini(
         if line.strip()
     ]
 
-    return "\n".join(lines)"
+    return "\n".join(lines)
 
 
 # ============================================================
