@@ -251,11 +251,11 @@ def get_font(font_path, font_size):
     )
 
 
-# ============================================================
+
 # ============================================================
 # OCR PAKAI GEMINI AI (LOGIKA SAMA DENGAN VERSI COLAB)
 # ============================================================
-# ============================================================
+
 GEMINI_MODEL_NAME = "gemini-flash-lite-latest"
 
 
@@ -274,7 +274,8 @@ def ocr_extract_text_gemini(
             api_version="v1beta"
         )
     )
-
+    
+    print("DEBUG OCR: FUNGSI V1BETA AKTIF")
     # --------------------------------------------------------
     # Convert PIL image ke bytes PNG
     # --------------------------------------------------------
