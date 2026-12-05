@@ -407,12 +407,11 @@ def ocr_extract_text_gemini(
 ):
 
     client = genai.Client(
-        api_key=api_key
+        api_key=api_key,
+        http_options=genai_types.HttpOptions(
+            api_version="v1beta"
+        )
     )
-
-    # --------------------------------------------------------
-    # Convert PIL image ke bytes PNG
-    # --------------------------------------------------------
 
     image_buffer = io.BytesIO()
 
@@ -423,31 +422,18 @@ def ocr_extract_text_gemini(
 
     image_bytes = image_buffer.getvalue()
 
-    # --------------------------------------------------------
-    # Kirim ke Gemini
-    # --------------------------------------------------------
-
     response = client.models.generate_content(
-
         model=GEMINI_MODEL_NAME,
-
         contents=[
-
             genai_types.Part.from_bytes(
                 data=image_bytes,
                 mime_type="image/png"
             ),
-
             GEMINI_OCR_PROMPT
         ]
     )
 
     raw_text = response.text or ""
-
-    # --------------------------------------------------------
-    # Bersihkan kemungkinan markdown code fence
-    # kalau Gemini iseng bungkus jawabannya
-    # --------------------------------------------------------
 
     raw_text = re.sub(
         r"^```[a-zA-Z]*\n?",
