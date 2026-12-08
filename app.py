@@ -1,3 +1,4 @@
+
 # ============================================================
 # TIMESTAMP GENERATOR V9.1 - STREAMLIT UI (FULL AUTO TIMEZONE + ADJUSTABLE BOLD + BATCH OCR)
 # ============================================================
@@ -206,6 +207,10 @@ RANDOM_WORD_LIST_B = [
 ]
 
 
+# ============================================================
+# FONT PATH - FIX PEMILIHAN FONT REGULER
+# ============================================================
+
 @st.cache_resource(show_spinner="Menyiapkan font Hershey...")
 def get_font_path():
 
@@ -223,17 +228,54 @@ def get_font_path():
         )
 
     font_candidates = glob.glob(
-        REPO_DIR + "/**/*Simplex*Medium*.ttf",
+        os.path.join(
+            REPO_DIR,
+            "**",
+            "*Simplex*Medium*.ttf"
+        ),
         recursive=True
     )
 
-    if len(font_candidates) == 0:
+    # Buang font Italic dan Oblique.
+    regular_candidates = [
+        path
+        for path in font_candidates
+        if "italic" not in os.path.basename(path).lower()
+        and "oblique" not in os.path.basename(path).lower()
+    ]
+
+    if not regular_candidates:
 
         raise Exception(
-            "Font AVHershey Simplex Medium tidak ditemukan."
+            "Font AVHershey Simplex Medium reguler tidak ditemukan. "
+            "Periksa isi repository Hershey_font_TTF."
         )
 
-    return font_candidates[0]
+    # Prioritaskan nama file AVHershey Simplex Medium reguler.
+    def font_priority(path):
+
+        filename = os.path.basename(path).lower()
+
+        normalized_filename = re.sub(
+            r"[^a-z0-9]",
+            "",
+            filename
+        )
+
+        return (
+            "avhersheysimplexmedium" not in normalized_filename,
+            len(path)
+        )
+
+    regular_candidates.sort(
+        key=font_priority
+    )
+
+    selected_font = regular_candidates[0]
+
+    print("FONT AKTIF:", selected_font)
+
+    return selected_font
 
 
 # ------------------------------------------------------------
@@ -249,7 +291,6 @@ def get_font(font_path, font_size):
         font_path,
         font_size
     )
-
 
 
 # ============================================================
@@ -274,8 +315,9 @@ def ocr_extract_text_gemini(
             api_version="v1beta"
         )
     )
-    
+
     print("DEBUG OCR: FUNGSI V1BETA AKTIF")
+
     # --------------------------------------------------------
     # Convert PIL image ke bytes PNG
     # --------------------------------------------------------
@@ -337,20 +379,6 @@ def ocr_extract_text_gemini(
 
 # ============================================================
 # LOAD FOTO DENGAN FIX ORIENTASI EXIF
-# ============================================================
-#
-# cv2.imread() TIDAK membaca tag EXIF Orientation, jadi foto
-# dari HP yang disimpan dengan tag "rotate 90/180/270" akan
-# terbaca apa adanya (raw sensor orientation) oleh OpenCV.
-#
-# Akibatnya timestamp yang kita gambar (selalu lurus/horizontal
-# di array mentah) jadi ikut miring begitu foto ditampilkan di
-# viewer lain yang MENGHORMATI tag EXIF tersebut.
-#
-# Fix: normalisasi orientasi dulu pakai PIL (ImageOps.exif_transpose)
-# SEBELUM digambar, supaya pixel-nya benar2 sudah tegak sesuai
-# tampilan aslinya, dan text yang kita gambar horizontal akan
-# selalu terlihat lurus di manapun foto ini dibuka.
 # ============================================================
 
 def load_pil_image_fixed_orientation(uploaded_file):
@@ -457,9 +485,7 @@ def ocr_extract_text_gemini(
 
 
 # ============================================================
-# ============================================================
-# NORMALISASI TEXT (LOGIKA SAMA DENGAN VERSI COLAB)
-# ============================================================
+# NORMALISASI TEXT
 # ============================================================
 
 def normalize_coordinate(text):
@@ -587,20 +613,33 @@ def parse_timestamp(raw_text):
     # bukan diasumsikan selalu baris ketiga. Ini memungkinkan alamat
     # lebih dari satu baris pada Batch Manual / OCR.
     for index, line in enumerate(lines):
+
         if index == 0:
-            normalized_lines.append(normalize_coordinate(line))
-        elif re.search(r"(?<!\d)\d{1,2}[/-]\d{1,2}[/-]\d{4}(?!\d)", line):
-            normalized_lines.append(normalize_datetime(line))
+
+            normalized_lines.append(
+                normalize_coordinate(line)
+            )
+
+        elif re.search(
+            r"(?<!\d)\d{1,2}[/-]\d{1,2}[/-]\d{4}(?!\d)",
+            line
+        ):
+
+            normalized_lines.append(
+                normalize_datetime(line)
+            )
+
         else:
-            normalized_lines.append(normalize_location(line))
+
+            normalized_lines.append(
+                normalize_location(line)
+            )
 
     return normalized_lines
 
 
 # ============================================================
-# ============================================================
-# DRAW TIMESTAMP (LOGIKA SAMA DENGAN VERSI COLAB)
-# ============================================================
+# DRAW TIMESTAMP
 # ============================================================
 
 def draw_timestamp(
@@ -644,6 +683,7 @@ def draw_timestamp(
         )
 
         if bold_enabled:
+
             # TRUE SYNTHETIC BOLD untuk AVHershey Simplex Medium.
             # Pass 1 membuat outline hitam di luar glyph yang sudah ditebalkan.
             draw.text(
@@ -667,7 +707,9 @@ def draw_timestamp(
                 stroke_fill=TEXT_COLOR,
                 anchor=TEXT_ANCHOR,
             )
+
         else:
+
             draw.text(
                 draw_position,
                 char,
@@ -690,15 +732,7 @@ def draw_timestamp(
 
 
 # ============================================================
-# ============================================================
-# UKUR LEBAR TEKS (BUAT AUTO-FIT, TANPA MENGGAMBAR APAPUN)
-# ============================================================
-# ============================================================
-#
-# Rumus lebar ini SENGAJA dibuat identik dengan logika loop
-# di draw_timestamp() di atas (char demi char + letter_spacing,
-# spasi pakai space_scale) supaya angka yang diukur benar-benar
-# merepresentasikan lebar hasil gambar yang sebenarnya.
+# UKUR LEBAR TEKS (BUAT AUTO-FIT)
 # ============================================================
 
 def measure_line_width(
@@ -752,14 +786,24 @@ def wrap_line_to_width(
     ukuran karakter px yang benar-benar sama. Baris panjang di foto
     sempit dibungkus ke baris berikutnya, bukan mengecilkan font.
     """
+
     text = str(text or "").strip()
+
     if not text:
         return [""]
 
-    if measure_line_width(measure_draw, text, font, letter_spacing, space_scale) <= max_width:
+    if measure_line_width(
+        measure_draw,
+        text,
+        font,
+        letter_spacing,
+        space_scale
+    ) <= max_width:
+
         return [text]
 
     words = text.split()
+
     if len(words) <= 1:
         return [text]
 
@@ -767,21 +811,31 @@ def wrap_line_to_width(
     current = words[0]
 
     for word in words[1:]:
+
         candidate = current + " " + word
-        if measure_line_width(measure_draw, candidate, font, letter_spacing, space_scale) <= max_width:
+
+        if measure_line_width(
+            measure_draw,
+            candidate,
+            font,
+            letter_spacing,
+            space_scale
+        ) <= max_width:
+
             current = candidate
+
         else:
+
             wrapped.append(current)
             current = word
 
     wrapped.append(current)
+
     return wrapped
 
 
 # ============================================================
-# ============================================================
-# GENERATE TIMESTAMP (LOGIKA SAMA, INPUT/OUTPUT PAKAI BYTES)
-# ============================================================
+# GENERATE TIMESTAMP
 # ============================================================
 
 def generate_timestamp_image(
@@ -805,22 +859,41 @@ def generate_timestamp_image(
     # --------------------------------------------------------
     # Font size AWAL
     # --------------------------------------------------------
-    # short_edge : % dari sisi terpendek (recommended)
-    # width      : % dari lebar foto (logic lama)
-    # fixed_px   : ukuran pixel tetap
-    # override   : ukuran px yang dikunci untuk seluruh batch
 
     if font_size_px_override is not None:
-        initial_font_size = max(1, int(round(font_size_px_override)))
+
+        initial_font_size = max(
+            1,
+            int(round(font_size_px_override))
+        )
+
         sizing_basis = "batch_lock_px"
+
     elif font_size_mode == "fixed_px":
-        initial_font_size = max(1, int(round(fixed_font_size_px)))
+
+        initial_font_size = max(
+            1,
+            int(round(fixed_font_size_px))
+        )
+
         sizing_basis = "fixed_px"
+
     elif font_size_mode == "width":
-        initial_font_size = max(1, round(width * (font_size_percent / 100)))
+
+        initial_font_size = max(
+            1,
+            round(width * (font_size_percent / 100))
+        )
+
         sizing_basis = "width_percent"
+
     else:
-        initial_font_size = max(1, round(min(width, height) * (font_size_percent / 100)))
+
+        initial_font_size = max(
+            1,
+            round(min(width, height) * (font_size_percent / 100))
+        )
+
         sizing_basis = "short_edge_percent"
 
     font_size = initial_font_size
@@ -830,13 +903,10 @@ def generate_timestamp_image(
     # --------------------------------------------------------
     # TRUE UNIFORM BATCH LOCK / AUTO-FIT
     # --------------------------------------------------------
-    # Saat batch lock aktif, ukuran font px TIDAK boleh mengecil
-    # per foto. Kalau foto lebih sempit, baris panjang akan di-wrap
-    # supaya ukuran karakter tetap sama di seluruh batch.
-    # Di luar batch lock, behavior lama tetap: auto-fit mengecilkan
-    # font sampai seluruh baris muat.
 
-    measure_draw = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    measure_draw = ImageDraw.Draw(
+        Image.new("RGB", (1, 1))
+    )
 
     scale_ratio = None
     left_margin = None
@@ -847,19 +917,38 @@ def generate_timestamp_image(
     original_line_count = len(lines)
 
     true_uniform_lock = bool(
-        preserve_locked_font_size and font_size_px_override is not None
+        preserve_locked_font_size
+        and font_size_px_override is not None
     )
 
     if true_uniform_lock:
+
         scale_ratio = font_size / REFERENCE_FONT_SIZE
-        left_margin = round(REFERENCE_LEFT_MARGIN * scale_ratio)
+
+        left_margin = round(
+            REFERENCE_LEFT_MARGIN * scale_ratio
+        )
+
         right_margin = left_margin
-        letter_spacing = REFERENCE_LETTER_SPACING * scale_ratio
-        font = get_font(font_path, font_size)
-        available_width = max(1, width - left_margin - right_margin)
+
+        letter_spacing = (
+            REFERENCE_LETTER_SPACING * scale_ratio
+        )
+
+        font = get_font(
+            font_path,
+            font_size
+        )
+
+        available_width = max(
+            1,
+            width - left_margin - right_margin
+        )
 
         wrapped_lines = []
+
         for line in lines:
+
             wrapped_lines.extend(
                 wrap_line_to_width(
                     measure_draw,
@@ -872,25 +961,50 @@ def generate_timestamp_image(
             )
 
         lines = wrapped_lines
-        wrap_applied = len(lines) != original_line_count
+
+        wrap_applied = (
+            len(lines) != original_line_count
+        )
+
         auto_fit_applied = False
 
     else:
+
         for _ in range(6):
+
             scale_ratio = font_size / REFERENCE_FONT_SIZE
-            left_margin = round(REFERENCE_LEFT_MARGIN * scale_ratio)
+
+            left_margin = round(
+                REFERENCE_LEFT_MARGIN * scale_ratio
+            )
+
             right_margin = left_margin
-            letter_spacing = REFERENCE_LETTER_SPACING * scale_ratio
-            font = get_font(font_path, font_size)
+
+            letter_spacing = (
+                REFERENCE_LETTER_SPACING * scale_ratio
+            )
+
+            font = get_font(
+                font_path,
+                font_size
+            )
 
             max_line_width = max(
                 measure_line_width(
-                    measure_draw, line, font, letter_spacing, SPACE_SCALE
+                    measure_draw,
+                    line,
+                    font,
+                    letter_spacing,
+                    SPACE_SCALE
                 )
                 for line in lines
             )
 
-            available_width = width - left_margin - right_margin
+            available_width = (
+                width -
+                left_margin -
+                right_margin
+            )
 
             if max_line_width <= available_width:
                 break
@@ -898,52 +1012,115 @@ def generate_timestamp_image(
             if font_size <= MIN_FONT_SIZE_PX:
                 break
 
-            shrink_ratio = available_width / max_line_width
+            shrink_ratio = (
+                available_width /
+                max_line_width
+            )
+
             font_size = max(
                 MIN_FONT_SIZE_PX,
                 int(font_size * shrink_ratio * 0.97),
             )
 
-        auto_fit_applied = font_size < initial_font_size
+        auto_fit_applied = (
+            font_size < initial_font_size
+        )
 
     # --------------------------------------------------------
     # AUTO-FIT VERTIKAL untuk alamat 4+ baris
     # --------------------------------------------------------
-    # Versi lama hanya memeriksa lebar teks. Pada foto yang pendek,
-    # baseline baris pertama bisa negatif sehingga baris terpotong.
-    # Kecilkan font bila perlu, menghitung ulang wrap saat true uniform.
+
     vertical_auto_fit_applied = False
     vertical_limit_reached = False
+
     while True:
-        candidate_ratio = font_size / REFERENCE_FONT_SIZE
-        bottom = round(REFERENCE_BOTTOM_MARGIN * candidate_ratio)
-        spacing = round(REFERENCE_LINE_SPACING * candidate_ratio)
-        top_baseline = height - bottom - spacing * (len(lines) - 1)
-        # Ukuran font adalah batas konservatif tinggi teks di atas baseline.
+
+        candidate_ratio = (
+            font_size /
+            REFERENCE_FONT_SIZE
+        )
+
+        bottom = round(
+            REFERENCE_BOTTOM_MARGIN * candidate_ratio
+        )
+
+        spacing = round(
+            REFERENCE_LINE_SPACING * candidate_ratio
+        )
+
+        top_baseline = (
+            height -
+            bottom -
+            spacing * (len(lines) - 1)
+        )
+
         if top_baseline >= font_size or font_size <= 8:
-            vertical_limit_reached = top_baseline < font_size
+
+            vertical_limit_reached = (
+                top_baseline < font_size
+            )
+
             break
 
         vertical_auto_fit_applied = True
-        font_size = max(8, font_size - max(1, int(font_size * 0.08)))
-        scale_ratio = font_size / REFERENCE_FONT_SIZE
-        left_margin = round(REFERENCE_LEFT_MARGIN * scale_ratio)
+
+        font_size = max(
+            8,
+            font_size - max(1, int(font_size * 0.08))
+        )
+
+        scale_ratio = (
+            font_size /
+            REFERENCE_FONT_SIZE
+        )
+
+        left_margin = round(
+            REFERENCE_LEFT_MARGIN * scale_ratio
+        )
+
         right_margin = left_margin
-        letter_spacing = REFERENCE_LETTER_SPACING * scale_ratio
-        font = get_font(font_path, font_size)
+
+        letter_spacing = (
+            REFERENCE_LETTER_SPACING * scale_ratio
+        )
+
+        font = get_font(
+            font_path,
+            font_size
+        )
 
         if true_uniform_lock:
-            available_width = max(1, width - left_margin - right_margin)
+
+            available_width = max(
+                1,
+                width - left_margin - right_margin
+            )
+
             wrapped_lines = []
-            for original_line in parse_timestamp(raw_timestamp_text):
-                wrapped_lines.extend(wrap_line_to_width(
-                    measure_draw, original_line, font, letter_spacing,
-                    SPACE_SCALE, available_width,
-                ))
+
+            for original_line in parse_timestamp(
+                raw_timestamp_text
+            ):
+
+                wrapped_lines.extend(
+                    wrap_line_to_width(
+                        measure_draw,
+                        original_line,
+                        font,
+                        letter_spacing,
+                        SPACE_SCALE,
+                        available_width,
+                    )
+                )
+
             lines = wrapped_lines
-            wrap_applied = len(lines) != original_line_count
+
+            wrap_applied = (
+                len(lines) != original_line_count
+            )
+
         else:
-            # Ketika font lebih kecil, lebar teks tidak bertambah.
+
             auto_fit_applied = True
 
     if vertical_auto_fit_applied:
@@ -1004,15 +1181,49 @@ def generate_timestamp_image(
         for index in range(len(lines))
     ]
 
-    # Ketebalan bold bisa diatur user. Range 1-100 dipetakan ke
-    # sekitar 0.5% - 2.5% dari ukuran font supaya tetap proporsional
-    # pada foto kecil maupun besar. Default 25 dibuat jauh lebih halus
-    # dibanding implementasi lama (3.5% dari ukuran font).
-    bold_strength_percent = max(1, min(100, int(bold_strength_percent)))
-    bold_ratio = 0.005 + (bold_strength_percent / 100.0) * 0.020
-    bold_offset_px = max(1, round(font_size * bold_ratio)) if bold_enabled else 0
+    # --------------------------------------------------------
+    # FIX BOLD STRENGTH
+    # --------------------------------------------------------
+    # Slider 1-100 sekarang dipetakan ke ketebalan pixel yang
+    # lebih terasa. Nilai maksimal tetap dibatasi secara
+    # proporsional terhadap ukuran font.
+    #
+    # Pillow menggunakan stroke_width integer, sehingga tidak
+    # setiap angka slider harus menghasilkan pixel yang berbeda.
+    # --------------------------------------------------------
 
-    for line, baseline in zip(lines, baselines):
+    bold_strength_percent = max(
+        1,
+        min(100, int(bold_strength_percent))
+    )
+
+    if bold_enabled:
+
+        max_bold_px = max(
+            2,
+            min(
+                8,
+                round(font_size * 0.06)
+            )
+        )
+
+        bold_offset_px = 1 + round(
+            (
+                (bold_strength_percent - 1) / 99
+            ) * (
+                max_bold_px - 1
+            )
+        )
+
+    else:
+
+        bold_offset_px = 0
+
+    for line, baseline in zip(
+        lines,
+        baselines
+    ):
+
         draw_timestamp(
             draw,
             line,
@@ -1057,13 +1268,21 @@ def generate_timestamp_image(
         "first_baseline": first_baseline,
         "vertical_overflow_warning": vertical_limit_reached,
         "vertical_auto_fit_applied": vertical_auto_fit_applied,
-        "locked_size_adjusted_for_height": bool(true_uniform_lock and vertical_auto_fit_applied),
+        "locked_size_adjusted_for_height": bool(
+            true_uniform_lock and vertical_auto_fit_applied
+        ),
     }
 
     return pil_image, info
 
 
-def generate_timestamp_with_template(image_cv, raw_timestamp_text, *args, template=None, **kwargs):
+def generate_timestamp_with_template(
+    image_cv,
+    raw_timestamp_text,
+    *args,
+    template=None,
+    **kwargs
+):
     """Always use the untouched Original AVHershey bottom-left renderer.
 
     The Batch NPSN adapter handles its requested GPS line ORDER separately
@@ -1071,13 +1290,17 @@ def generate_timestamp_with_template(image_cv, raw_timestamp_text, *args, templa
     re-enable the legacy top-left renderer here: both preview and export must
     match the Original font, margins, and outline in every generate mode.
     """
-    return generate_timestamp_image(image_cv, raw_timestamp_text, *args, **kwargs)
+
+    return generate_timestamp_image(
+        image_cv,
+        raw_timestamp_text,
+        *args,
+        **kwargs
+    )
 
 
-# ============================================================
 # ============================================================
 # STREAMLIT UI CONFIG & MODERN STYLING
-# ============================================================
 # ============================================================
 
 st.set_page_config(
@@ -1087,92 +1310,152 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
+
 # ============================================================
 # PYX SERVER MONITOR
 # ============================================================
+
 from pyx_monitor_agent import start_monitoring
 
 monitor_active = start_monitoring()
 
-# PYX Mission Control V1.5.0: independent UI gate. No OCR/render engine changes.
-# The polling fragment is isolated: it NEVER re-runs the engine unless the
-# enabled flag actually changes, which allows in-flight work to finish.
 from pyx_monitor_agent import _setting as _pyx_maintenance_setting
 from pyx_maintenance import read_status as _pyx_read_maintenance
-from pyx_maintenance_ui import (render_maintenance_html as _pyx_maintenance_html,
-                                 display_live_html as _pyx_display_live_html)
+from pyx_maintenance_ui import (
+    render_maintenance_html as _pyx_maintenance_html,
+    display_live_html as _pyx_display_live_html
+)
+
 import time as _pyx_maintenance_time
 
 _pyx_ctrl_url = _pyx_maintenance_setting("PYX_METRICS_URL")
 _pyx_ctrl_token = _pyx_maintenance_setting("PYX_METRICS_WRITE_TOKEN")
-_pyx_ctrl_app_id = _pyx_maintenance_setting("PYX_METRICS_APP_ID") or "timestamp-pyx"
-_pyx_maintenance_status = _pyx_read_maintenance(_pyx_ctrl_url, _pyx_ctrl_token, _pyx_ctrl_app_id)
-st.session_state["_pyx_maintenance_page_visible"] = _pyx_maintenance_status.enabled
+_pyx_ctrl_app_id = (
+    _pyx_maintenance_setting("PYX_METRICS_APP_ID")
+    or "timestamp-pyx"
+)
+
+_pyx_maintenance_status = _pyx_read_maintenance(
+    _pyx_ctrl_url,
+    _pyx_ctrl_token,
+    _pyx_ctrl_app_id
+)
+
+st.session_state["_pyx_maintenance_page_visible"] = (
+    _pyx_maintenance_status.enabled
+)
+
 
 @st.fragment(run_every="30s")
 def _pyx_maintenance_watch():
-    status = _pyx_read_maintenance(_pyx_ctrl_url, _pyx_ctrl_token, _pyx_ctrl_app_id)
-    # A full rerun is needed only on entering/leaving the locked UI.
-    # Schedule warning does not interrupt a form or an ongoing batch job.
-    if status.enabled != st.session_state.get("_pyx_maintenance_page_visible", False):
+
+    status = _pyx_read_maintenance(
+        _pyx_ctrl_url,
+        _pyx_ctrl_token,
+        _pyx_ctrl_app_id
+    )
+
+    if status.enabled != st.session_state.get(
+        "_pyx_maintenance_page_visible",
+        False
+    ):
+
         st.rerun()
+
     if status.enabled:
-        # Keep the public page immersive regardless of the browser theme.
-        # Styles are emitted only inside the maintenance fragment.
-        st.markdown("""
-        <style>
-        .stApp { background: #071122 !important; }
-        [data-testid="stAppViewContainer"], [data-testid="stMain"] {
-            background: #071122 !important;
-        }
-        [data-testid="stToolbar"], [data-testid="stAppToolbar"],
-        [data-testid="stHeader"], #MainMenu, footer { display: none !important; }
-        .block-container { max-width: 1060px !important; padding-top: 5vh !important;
-            padding-bottom: 3vh !important; }
-        </style>""", unsafe_allow_html=True)
-        _pyx_display_live_html(st, _pyx_maintenance_html(status, now=_pyx_maintenance_time.time()),
-                               fallback_height=730)
+
+        st.markdown(
+            """
+            <style>
+            .stApp { background: #071122 !important; }
+            [data-testid="stAppViewContainer"],
+            [data-testid="stMain"] {
+                background: #071122 !important;
+            }
+            [data-testid="stToolbar"],
+            [data-testid="stAppToolbar"],
+            [data-testid="stHeader"],
+            #MainMenu,
+            footer {
+                display: none !important;
+            }
+            .block-container {
+                max-width: 1060px !important;
+                padding-top: 5vh !important;
+                padding-bottom: 3vh !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True
+        )
+
+        _pyx_display_live_html(
+            st,
+            _pyx_maintenance_html(
+                status,
+                now=_pyx_maintenance_time.time()
+            ),
+            fallback_height=730
+        )
+
     elif status.phase == "warning":
-        from datetime import datetime as _pyx_datetime, timezone as _pyx_timezone, timedelta as _pyx_timedelta
+
+        from datetime import (
+            datetime as _pyx_datetime,
+            timezone as _pyx_timezone,
+            timedelta as _pyx_timedelta
+        )
+
         start_wib = _pyx_datetime.fromtimestamp(
-            status.starts_ts, tz=_pyx_timezone(_pyx_timedelta(hours=7))
+            status.starts_ts,
+            tz=_pyx_timezone(
+                _pyx_timedelta(hours=7)
+            )
         ).strftime("%H:%M WIB")
-        st.warning(f"⚠️ Maintenance terjadwal mulai pukul {start_wib}. "
-                   "Simpan hasil dan selesaikan pekerjaan yang sedang berjalan.")
+
+        st.warning(
+            f"⚠️ Maintenance terjadwal mulai pukul {start_wib}. "
+            "Simpan hasil dan selesaikan pekerjaan yang sedang berjalan."
+        )
+
 
 _pyx_maintenance_watch()
 
 if _pyx_maintenance_status.enabled:
-    # Main app widgets/engine do not render during active maintenance.
     st.stop()
 
-# PYX V1.4: anonymous, process-local usage instrumentation; separate from engine.
+
+# ============================================================
+# PYX USAGE MONITOR
+# ============================================================
+
 try:
+
     from pyx_monitor_activity import mark_session as _pyx_mark_session
     from pyx_monitor_activity import record_event as _pyx_record_event
+
 except ImportError:
+
     def _pyx_mark_session(*args, **kwargs):
         return None
+
     def _pyx_record_event(*args, **kwargs):
         return None
+
 
 st.caption(
     "PYX Monitor Agent: "
     + ("AKTIF" if monitor_active else "TIDAK AKTIF")
 )
 
-# ------------------------------------------------------------
-# CUSTOM CSS UNTUK TAMPILAN MODERN & CLEAN
-# ------------------------------------------------------------
+
+# ============================================================
+# CUSTOM CSS
+# ============================================================
 
 st.markdown(
     """
     <style>
-    /* V9.5.2.2 — presentation-only hiding for the Streamlit toolbar. */
-    /* V9.5.2.3 — Streamlit Community Cloud UI clean-up (presentation only).
-       Hide only the platform chrome. Do not target app form elements.
-       Cloud-owned controls may live outside this CSS scope; embed=true is
-       the official fully toolbar-free view, not a URL default set by Python. */
     [data-testid="stToolbar"],
     [data-testid="stAppToolbar"],
     [data-testid="stHeader"],
@@ -1184,7 +1467,6 @@ st.markdown(
     [data-testid="stDecoration"],
     #MainMenu,
     #GithubIcon,
-    /* A few Streamlit Cloud viewer-badge versions */
     [class*="viewerBadge_container"],
     [class*="styles_viewerBadge"],
     [class*="viewerBadge_link"],
@@ -1193,21 +1475,20 @@ st.markdown(
         visibility: hidden !important;
     }
 
-    /* Card Container & Shadow */
     div[data-testid="stVerticalBlock"] > div[data-testid="stVerticalBlockBorderWrapper"] {
         border-radius: 14px;
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
         border: 1px solid rgba(140, 140, 140, 0.16);
         transition: all 0.2s ease-in-out;
     }
-    
-    /* Hero Header */
+
     .hero-title {
         font-size: 2.1rem;
         font-weight: 800;
         letter-spacing: -0.5px;
         margin-bottom: 0.2rem;
     }
+
     .hero-badge {
         display: inline-block;
         font-size: 0.75rem;
@@ -1220,19 +1501,20 @@ st.markdown(
         letter-spacing: 0.5px;
         margin-bottom: 0.6rem;
     }
+
     .hero-desc {
         color: var(--text-color, #6b7280);
         font-size: 0.95rem;
         margin-bottom: 1.2rem;
     }
 
-    /* Stepper Status Bar */
     .stepper-container {
         display: flex;
         gap: 8px;
         margin-bottom: 1.5rem;
         flex-wrap: wrap;
     }
+
     .step-pill {
         flex: 1 1 auto;
         min-width: 140px;
@@ -1246,18 +1528,19 @@ st.markdown(
         border: 1px solid rgba(140, 140, 140, 0.2);
         background: rgba(140, 140, 140, 0.06);
     }
+
     .step-pill.active {
         border-color: #3b82f6;
         background: rgba(59, 130, 246, 0.1);
         color: #2563eb;
     }
+
     .step-pill.done {
         border-color: #10b981;
         background: rgba(16, 185, 129, 0.1);
         color: #059669;
     }
 
-    /* Button Styling */
     div[data-testid="stDownloadButton"] button,
     div[data-testid="stButton"] button {
         border-radius: 10px;
@@ -1265,23 +1548,23 @@ st.markdown(
         padding: 0.55rem 1rem;
         transition: transform 0.1s ease, box-shadow 0.2s ease;
     }
+
     div[data-testid="stButton"] button:hover {
         transform: translateY(-1px);
     }
 
-    /* Metric Cards */
     div[data-testid="stMetric"] {
         background-color: rgba(140, 140, 140, 0.07);
         border: 1px solid rgba(140, 140, 140, 0.14);
         border-radius: 12px;
         padding: 10px 14px;
     }
+
     div[data-testid="stMetric"] label {
         font-weight: 600;
         font-size: 0.8rem;
     }
 
-    /* Info Badge Box */
     .info-card {
         padding: 12px 16px;
         border-radius: 10px;
@@ -1291,9 +1574,6 @@ st.markdown(
         font-size: 0.9rem;
     }
 
-    /* V9.5.2.4.4 — theme-aware workspace palette.
-       Values come from Streamlit's ACTIVE theme, not OS preference;
-       this also handles users selecting Dark Mode manually. */
     .stApp {
         --pyx-page-bg: color-mix(in srgb, var(--background-color, #fffafd) 96%, #c9488c 4%);
         --pyx-card-bg: color-mix(in srgb, var(--secondary-background-color, #ffffff) 93%, var(--background-color, #fffafd) 7%);
@@ -1303,32 +1583,39 @@ st.markdown(
         background: var(--pyx-page-bg) !important;
         color: var(--text-color, #26212b);
     }
-    /* Native Streamlit controls keep their own theme tokens. Only the
-       previously hard-coded custom surfaces are recolored. */
+
     .block-container {
         max-width: 1700px !important;
         padding-top: 1.1rem;
         padding-bottom: 1.4rem;
     }
+
     div[data-testid="stVerticalBlockBorderWrapper"] {
         background: var(--pyx-card-bg, var(--secondary-background-color, #ffffff));
         border-color: var(--pyx-border, rgba(140,140,140,.16)) !important;
         color: var(--text-color, #26212b);
     }
+
     .hero-badge {
         background: linear-gradient(135deg, #be3d7d, #da70a5);
     }
+
     .hero-title {
         font-size: 1.6rem;
         color: var(--text-color, #26212b);
     }
-    .hero-desc { margin-bottom: .45rem; }
+
+    .hero-desc {
+        margin-bottom: .45rem;
+    }
+
     .workspace-topline {
         color: var(--pyx-muted, var(--text-color, #26212b));
         font-size: .85rem;
         font-weight: 700;
         margin-bottom: .25rem;
     }
+
     div[data-testid="stRadio"] > div[role="radiogroup"] {
         background: var(--pyx-radio-bg, var(--secondary-background-color, #fbeaf2));
         border: 1px solid var(--pyx-border, rgba(140,140,140,.16));
@@ -1336,44 +1623,64 @@ st.markdown(
         padding: 6px 8px;
         gap: 8px;
     }
+
     div[data-testid="stRadio"] > div[role="radiogroup"] label {
         border-radius: 9px;
         padding: 4px 12px;
         color: var(--text-color, #26212b) !important;
     }
+
     div[data-testid="stRadio"] > div[role="radiogroup"] label p,
     div[data-testid="stRadio"] > div[role="radiogroup"] label span {
         color: var(--text-color, #26212b) !important;
     }
+
     div[data-testid="stDownloadButton"] button[kind="primary"],
     div[data-testid="stButton"] button[kind="primary"] {
         background: #bb3f7e;
         border-color: #bb3f7e;
         color: #ffffff;
     }
+
     div[data-testid="stDownloadButton"] button[kind="primary"]:hover,
     div[data-testid="stButton"] button[kind="primary"]:hover {
         background: #9c2e68;
         border-color: #9c2e68;
         color: #ffffff;
     }
+
     .workspace-footnote {
         font-size: .78rem;
         color: var(--pyx-muted, var(--text-color, #26212b));
     }
-    .info-card { color: var(--text-color, #26212b); }
-    /* V9.4.1: shorter workspace header, more compact control groups */
-    div[data-testid="stVerticalBlock"] { gap: .5rem; }
-    div[data-testid="stTabs"] button[role="tab"] { padding: .45rem .55rem; font-size: .82rem; }
-    div[data-testid="stFileUploader"] section { min-height: 58px; padding: .5rem; }
-    .block-container { padding-top: .55rem; }
-    
+
+    .info-card {
+        color: var(--text-color, #26212b);
+    }
+
+    div[data-testid="stVerticalBlock"] {
+        gap: .5rem;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"] {
+        padding: .45rem .55rem;
+        font-size: .82rem;
+    }
+
+    div[data-testid="stFileUploader"] section {
+        min-height: 58px;
+        padding: .5rem;
+    }
+
+    .block-container {
+        padding-top: .55rem;
+    }
+
     div[data-testid="stImage"] img {
         max-height: 520px;
         object-fit: contain;
     }
 
-    /* Footer */
     .footer-text {
         text-align: center;
         font-size: 0.82rem;
@@ -1381,15 +1688,12 @@ st.markdown(
         padding-top: 1rem;
     }
 
-
-    /* ================================================================
-       V9.5.2.4.6 - VISUAL ONLY: FOLLOW OS/BROWSER COLOR-SCHEME
-       Theme detection here is independent from Streamlit's persisted
-       theme choice: the browser supplies prefers-color-scheme.
-       No JS, OCR, image renderer, batch or telemetry code changed.
-       ================================================================ */
     @media (prefers-color-scheme: dark) {
-        :root { color-scheme: dark; }
+
+        :root {
+            color-scheme: dark;
+        }
+
         .stApp {
             --background-color: #11131e;
             --secondary-background-color: #222536;
@@ -1402,6 +1706,7 @@ st.markdown(
             background-color: #11131e !important;
             color: #f3f1f7 !important;
         }
+
         body,
         [data-testid="stAppViewContainer"],
         [data-testid="stMain"],
@@ -1410,6 +1715,7 @@ st.markdown(
             background-color: #11131e !important;
             color: #f3f1f7 !important;
         }
+
         .stApp .hero-title,
         .stApp .hero-desc,
         .stApp .workspace-topline,
@@ -1430,25 +1736,30 @@ st.markdown(
         .stApp [data-testid="stNumberInput"] label {
             color: #f3f1f7 !important;
         }
+
         .stApp [data-testid="stCaptionContainer"] p,
         .stApp .workspace-footnote,
         .stApp .footer-text {
             color: #c3c3d1 !important;
         }
+
         .stApp div[data-testid="stVerticalBlockBorderWrapper"] {
             background: #202333 !important;
             border-color: #43455b !important;
             color: #f3f1f7 !important;
         }
+
         .stApp div[data-testid="stRadio"] > div[role="radiogroup"] {
             background-color: #33243b !important;
             border-color: #55405c !important;
         }
+
         .stApp div[data-testid="stRadio"] > div[role="radiogroup"] label,
         .stApp div[data-testid="stRadio"] > div[role="radiogroup"] label span,
         .stApp div[data-testid="stRadio"] > div[role="radiogroup"] label p {
             color: #f3f1f7 !important;
         }
+
         .stApp [data-baseweb="input"],
         .stApp [data-baseweb="select"] > div,
         .stApp [data-baseweb="textarea"],
@@ -1460,41 +1771,50 @@ st.markdown(
             border-color: #555569 !important;
             color: #f3f1f7 !important;
         }
+
         .stApp input::placeholder,
         .stApp textarea::placeholder {
             color: #c1bece !important;
             opacity: 0.85;
         }
+
         .stApp [data-testid="stFileUploader"] section {
             background-color: #272a3b !important;
             border-color: #555569 !important;
             color: #f3f1f7 !important;
         }
+
         .stApp [data-testid="stFileUploader"] section * {
             color: #f3f1f7 !important;
         }
+
         .stApp [data-testid="stFileUploader"] section button {
             background-color: #35374a !important;
             border-color: #6b657b !important;
             color: #f3f1f7 !important;
         }
+
         .stApp [data-testid="stMetric"] {
             background-color: #282b3b !important;
             border-color: #43455b !important;
         }
+
         .stApp [data-testid="stMetric"] *,
         .stApp [data-testid="stMetricLabel"] *,
         .stApp [data-testid="stMetricValue"] * {
             color: #f3f1f7 !important;
         }
+
         .stApp [data-testid="stTabs"] button[role="tab"],
         .stApp [data-testid="stTabs"] button[role="tab"] * {
             color: #e8e2ed !important;
         }
+
         .stApp [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
             background-color: #362440 !important;
             border-color: #d75c9b !important;
         }
+
         .stApp .info-card {
             background-color: #272a3b !important;
             color: #f3f1f7 !important;
@@ -1503,7 +1823,11 @@ st.markdown(
     }
 
     @media (prefers-color-scheme: light) {
-        :root { color-scheme: light; }
+
+        :root {
+            color-scheme: light;
+        }
+
         .stApp {
             --background-color: #fffafd;
             --secondary-background-color: #ffffff;
@@ -1516,6 +1840,7 @@ st.markdown(
             background-color: #fffafd !important;
             color: #26212b !important;
         }
+
         body,
         [data-testid="stAppViewContainer"],
         [data-testid="stMain"],
@@ -1524,6 +1849,7 @@ st.markdown(
             background-color: #fffafd !important;
             color: #26212b !important;
         }
+
         .stApp .hero-title,
         .stApp .hero-desc,
         .stApp .workspace-topline,
@@ -1544,25 +1870,30 @@ st.markdown(
         .stApp [data-testid="stNumberInput"] label {
             color: #26212b !important;
         }
+
         .stApp [data-testid="stCaptionContainer"] p,
         .stApp .workspace-footnote,
         .stApp .footer-text {
             color: #766a75 !important;
         }
+
         .stApp div[data-testid="stVerticalBlockBorderWrapper"] {
             background: #ffffff !important;
             border-color: #f0dfe8 !important;
             color: #26212b !important;
         }
+
         .stApp div[data-testid="stRadio"] > div[role="radiogroup"] {
             background-color: #fbeaf2 !important;
             border-color: #f0cfe0 !important;
         }
+
         .stApp div[data-testid="stRadio"] > div[role="radiogroup"] label,
         .stApp div[data-testid="stRadio"] > div[role="radiogroup"] label span,
         .stApp div[data-testid="stRadio"] > div[role="radiogroup"] label p {
             color: #26212b !important;
         }
+
         .stApp [data-baseweb="input"],
         .stApp [data-baseweb="select"] > div,
         .stApp [data-baseweb="textarea"],
@@ -1574,41 +1905,50 @@ st.markdown(
             border-color: #d9cbd5 !important;
             color: #26212b !important;
         }
+
         .stApp input::placeholder,
         .stApp textarea::placeholder {
             color: #7b7180 !important;
             opacity: .9;
         }
+
         .stApp [data-testid="stFileUploader"] section {
             background-color: #fff7fb !important;
             border-color: #e9c6d7 !important;
             color: #26212b !important;
         }
+
         .stApp [data-testid="stFileUploader"] section * {
             color: #26212b !important;
         }
+
         .stApp [data-testid="stFileUploader"] section button {
             background-color: #ffffff !important;
             border-color: #d9cbd5 !important;
             color: #26212b !important;
         }
+
         .stApp [data-testid="stMetric"] {
             background-color: #fbf2f7 !important;
             border-color: #f0dfe8 !important;
         }
+
         .stApp [data-testid="stMetric"] *,
         .stApp [data-testid="stMetricLabel"] *,
         .stApp [data-testid="stMetricValue"] * {
             color: #26212b !important;
         }
+
         .stApp [data-testid="stTabs"] button[role="tab"],
         .stApp [data-testid="stTabs"] button[role="tab"] * {
             color: #26212b !important;
         }
+
         .stApp [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
             background-color: #fde9f3 !important;
             border-color: #bb3f7e !important;
         }
+
         .stApp .info-card {
             background-color: #fceef6 !important;
             color: #26212b !important;
@@ -1621,9 +1961,9 @@ st.markdown(
 )
 
 
-# ------------------------------------------------------------
+# ============================================================
 # SESSION STATE AWAL
-# ------------------------------------------------------------
+# ============================================================
 
 DEFAULTS = {
     "uploader_version": 0,
@@ -1645,7 +1985,11 @@ def reset_app():
     st.session_state.last_ocr_signature = None
 
     st.session_state.generated_result = None
-    st.session_state.pop('v95_last_generated_single', None)
+
+    st.session_state.pop(
+        'v95_last_generated_single',
+        None
+    )
 
 
 uploader_version = st.session_state.uploader_version
@@ -1654,93 +1998,148 @@ timestamp_key = f"timestamp_box_{uploader_version}"
 coordinate_key = f"coordinate_box_{uploader_version}"
 
 if coordinate_key not in st.session_state:
+
     st.session_state[coordinate_key] = first_nonempty_line(
         st.session_state.get(timestamp_key, "")
     )
 
 
 def sync_coordinate_into_timestamp():
-    """Editing the coordinate input immediately updates timestamp row 1."""
+
     st.session_state[timestamp_key] = replace_first_line(
         st.session_state.get(timestamp_key, ""),
         st.session_state.get(coordinate_key, ""),
     )
+
     st.session_state.generated_result = None
 
 
 def sync_coordinate_from_timestamp():
-    """Pasting/editing the multiline timestamp also updates coordinates."""
+
     st.session_state[coordinate_key] = first_nonempty_line(
         st.session_state.get(timestamp_key, "")
     )
+
     st.session_state.generated_result = None
 
 
-# ------------------------------------------------------------
+# ============================================================
 # MODE APLIKASI
-# ------------------------------------------------------------
+# ============================================================
 
-st.markdown('<div class="hero-badge">✨ V9.5.2 • Workspace Ringkas + JPG Converter</div>', unsafe_allow_html=True)
-st.markdown('<div class="hero-title">🕒 AutoTimestamp Studio</div>', unsafe_allow_html=True)
-st.caption("Upload • OCR • Atur • Generate • Download — pilih mode kerja di bawah ini.")
+st.markdown(
+    '<div class="hero-badge">✨ V9.5.2 • Workspace Ringkas + JPG Converter</div>',
+    unsafe_allow_html=True
+)
+
+st.markdown(
+    '<div class="hero-title">🕒 AutoTimestamp Studio</div>',
+    unsafe_allow_html=True
+)
+
+st.caption(
+    "Upload • OCR • Atur • Generate • Download — pilih mode kerja di bawah ini."
+)
 
 app_mode = st.radio(
     "Mode",
-    ["📷 Satu Foto", "🗂️ Batch Manual", "🗂️ Batch NPSN Online", "🖼️ Konverter JPG"],
+    [
+        "📷 Satu Foto",
+        "🗂️ Batch Manual",
+        "🗂️ Batch NPSN Online",
+        "🖼️ Konverter JPG"
+    ],
     horizontal=True,
     label_visibility="collapsed",
 )
 
-# Template switch is shared by the three image-generation modes. Defaults to
-# the classic renderer for fully backward-compatible behavior.
+
+# ============================================================
+# TEMPLATE SWITCH
+# ============================================================
+
 if app_mode != "🖼️ Konverter JPG":
-    # Each Batch NPSN session defaults to the user's requested Kamera GPS
-    # layout; other modes retain their previous Original default and settings.
-    # A separate widget key prevents a choice from Satu Foto/Batch Manual
-    # silently forcing an unintended template on NPSN export.
-    _npsn_template_mode = app_mode == "🗂️ Batch NPSN Online"
+
+    _npsn_template_mode = (
+        app_mode == "🗂️ Batch NPSN Online"
+    )
+
     _template_widget_key = (
-        "pyx_geotag_template_label_npsn" if _npsn_template_mode
+        "pyx_geotag_template_label_npsn"
+        if _npsn_template_mode
         else "pyx_geotag_template_label"
     )
-    _template_default = TEMPLATE_CAMERA_GPS if _npsn_template_mode else TEMPLATE_CLASSIC
+
+    _template_default = (
+        TEMPLATE_CAMERA_GPS
+        if _npsn_template_mode
+        else TEMPLATE_CLASSIC
+    )
+
     _template_labels = list(TEMPLATE_OPTIONS)
-    # Batch NPSN reorders lines only; the overlay remains in its previous
-    # Original position/typeface. Other menus keep their own template choices.
+
     if _npsn_template_mode:
+
         _npsn_labels = {
-            label.replace("(atas kiri)", "(posisi Original)"): template
+            label.replace(
+                "(atas kiri)",
+                "(posisi Original)"
+            ): template
             for label, template in TEMPLATE_OPTIONS.items()
         }
+
         _template_labels = list(_npsn_labels)
         _label_map = _npsn_labels
+
     else:
-        # Satu Foto + Batch Manual keep exactly the legacy Original renderer.
-        # The NPSN GPS line-order option stays available in its own mode.
+
         _label_map = {
-            label: code for label, code in TEMPLATE_OPTIONS.items()
+            label: code
+            for label, code in TEMPLATE_OPTIONS.items()
             if code == TEMPLATE_CLASSIC
         }
+
         _template_labels = list(_label_map)
+
     _template_default_index = next(
-        (idx for idx, label in enumerate(_template_labels)
-         if _label_map[label] == _template_default), 0
+        (
+            idx
+            for idx, label in enumerate(_template_labels)
+            if _label_map[label] == _template_default
+        ),
+        0
     )
-    # Streamlit remembers selectbox choices across redeploys/mode changes.
-    # Migrate old labels BEFORE creating the widget, including old Kamera GPS
-    # choices in Satu Foto/Batch Manual and the former NPSN label.
-    _stored_label = st.session_state.get(_template_widget_key)
-    if _stored_label is not None and _stored_label not in _label_map:
-        _previous_template = TEMPLATE_OPTIONS.get(_stored_label)
+
+    _stored_label = st.session_state.get(
+        _template_widget_key
+    )
+
+    if (
+        _stored_label is not None
+        and _stored_label not in _label_map
+    ):
+
+        _previous_template = TEMPLATE_OPTIONS.get(
+            _stored_label
+        )
+
         st.session_state[_template_widget_key] = next(
-            (label for label, code in _label_map.items()
-             if code == _previous_template),
+            (
+                label
+                for label, code in _label_map.items()
+                if code == _previous_template
+            ),
             _template_labels[_template_default_index],
         )
-        if not _npsn_template_mode and _previous_template == TEMPLATE_CAMERA_GPS:
-            # Never leave an already-rendered top-left JPG visible/downloadable.
+
+        if (
+            not _npsn_template_mode
+            and _previous_template == TEMPLATE_CAMERA_GPS
+        ):
+
             st.session_state['generated_result'] = None
             st.session_state['batch_manual_generated_result'] = None
+
     selected_template_label = st.selectbox(
         "🎨 Template Geotag",
         options=_template_labels,
@@ -1749,75 +2148,151 @@ if app_mode != "🖼️ Konverter JPG":
         help=(
             "Batch NPSN: Kamera GPS mengubah urutan alamat → waktu → koordinat "
             "tanpa mengubah posisi/font geotag yang sebelumnya."
-            if _npsn_template_mode else
+            if _npsn_template_mode
+            else
             "Original: koordinat → alamat → waktu; posisi kiri bawah dan font AVHershey."
         ),
     )
-    st.session_state['pyx_geotag_template'] = _label_map[selected_template_label]
+
+    st.session_state['pyx_geotag_template'] = (
+        _label_map[selected_template_label]
+    )
+
     if _npsn_template_mode:
-        st.caption("Build Template NPSN: V9.5.2.4.21 · Urutan Baru, Posisi Tetap")
+
+        st.caption(
+            "Build Template NPSN: V9.5.2.4.21 · Urutan Baru, Posisi Tetap"
+        )
+
         st.info(
-            "🎨 **Template Generate Batch NPSN: " +
-            ("Kamera GPS (alamat → tanggal/jam → koordinat; posisi dan font Original tetap)" if
-             st.session_state['pyx_geotag_template'] == TEMPLATE_CAMERA_GPS
-             else "Original (koordinat → alamat → tanggal/jam; posisi tidak berubah)") +
+            "🎨 **Template Generate Batch NPSN: "
+            +
+            (
+                "Kamera GPS (alamat → tanggal/jam → koordinat; posisi dan font Original tetap)"
+                if st.session_state['pyx_geotag_template'] == TEMPLATE_CAMERA_GPS
+                else
+                "Original (koordinat → alamat → tanggal/jam; posisi tidak berubah)"
+            )
+            +
             "**. Live Preview dan JPG di ZIP mengikuti pilihan ini."
         )
 
-# Refresh presence every 60 seconds while the browser remains connected.
-# One random session token stays in browser session_state and NEVER reaches Redis.
+
+# ============================================================
+# USAGE SESSION
+# ============================================================
+
 _pyx_menu_lookup = {
     "📷 Satu Foto": "satu_foto",
     "🗂️ Batch Manual": "batch_manual",
     "🗂️ Batch NPSN Online": "batch_npsn",
     "🖼️ Konverter JPG": "jpg_converter",
 }
+
 if "pyx_usage_session_id" not in st.session_state:
+
     st.session_state["pyx_usage_session_id"] = secrets.token_hex(16)
-st.session_state["pyx_usage_menu"] = _pyx_menu_lookup.get(app_mode, "satu_foto")
-_pyx_mark_session(st.session_state["pyx_usage_session_id"], st.session_state["pyx_usage_menu"])
+
+st.session_state["pyx_usage_menu"] = _pyx_menu_lookup.get(
+    app_mode,
+    "satu_foto"
+)
+
+_pyx_mark_session(
+    st.session_state["pyx_usage_session_id"],
+    st.session_state["pyx_usage_menu"]
+)
+
 
 @st.fragment(run_every="60s")
 def _pyx_presence_heartbeat():
-    _pyx_mark_session(st.session_state["pyx_usage_session_id"], st.session_state["pyx_usage_menu"])
+
+    _pyx_mark_session(
+        st.session_state["pyx_usage_session_id"],
+        st.session_state["pyx_usage_menu"]
+    )
+
 
 _pyx_presence_heartbeat()
 
+
+# ============================================================
+# KONVERTER JPG
+# ============================================================
+
 if app_mode == "🖼️ Konverter JPG":
+
     try:
+
         import jpg_converter_ui
+
     except (ImportError, KeyError) as exc:
+
         import logging as _pyx_logging
-        _pyx_logging.exception("Konverter JPG gagal diimpor")
-        st.error("Konverter JPG belum dapat dimuat. Menu lainnya tetap tersedia.")
-        st.caption(f"Tipe error: {type(exc).__name__}. Periksa Manage app → Logs.")
+
+        _pyx_logging.exception(
+            "Konverter JPG gagal diimpor"
+        )
+
+        st.error(
+            "Konverter JPG belum dapat dimuat. Menu lainnya tetap tersedia."
+        )
+
+        st.caption(
+            f"Tipe error: {type(exc).__name__}. Periksa Manage app → Logs."
+        )
+
         st.stop()
+
     jpg_converter_ui.render_jpg_converter()
+
     st.stop()
 
+
+# ============================================================
+# BATCH MANUAL
+# ============================================================
+
 if app_mode == "🗂️ Batch Manual":
-    # Modul ini dimuat hanya ketika menu Batch Manual dipilih. Jika dependency
-    # paste/clipboard bermasalah, menu lain tidak ikut crash saat startup.
+
     try:
+
         import batch_manual
+
     except (ImportError, KeyError) as exc:
+
         import logging as _pyx_logging
-        _pyx_logging.exception("Batch Manual gagal diimpor; cek dependency di Streamlit Cloud")
-        st.error("Batch Manual belum dapat dimuat. Menu lain tetap bisa digunakan.")
+
+        _pyx_logging.exception(
+            "Batch Manual gagal diimpor; cek dependency di Streamlit Cloud"
+        )
+
+        st.error(
+            "Batch Manual belum dapat dimuat. Menu lain tetap bisa digunakan."
+        )
+
         st.caption(
             f"Tipe error: {type(exc).__name__}. Periksa Manage app → Logs "
             "untuk menemukan modul atau key penyebabnya."
         )
+
         st.stop()
-    # Guard untuk mencegah crash jika app.py versi baru tercampur dengan
-    # batch_manual.py versi lama di repository Streamlit.
-    batch_manual_signature = inspect.signature(batch_manual.render_batch_mode)
+
+    batch_manual_signature = inspect.signature(
+        batch_manual.render_batch_mode
+    )
+
     if "ocr_extract_text_fn" not in batch_manual_signature.parameters:
+
         st.error(
             "❌ File versi tidak sinkron: app.py sudah V9.4, tetapi batch_manual.py masih versi lama. "
             "Ganti app.py DAN batch_manual.py dari paket versi yang sama, lalu reboot aplikasi."
         )
-        st.code("File wajib sinkron: app.py + batch_manual.py + requirements.txt")
+
+        st.code(
+            "File wajib sinkron: app.py + batch_manual.py + requirements.txt"
+        )
+
         st.stop()
 
     batch_manual.render_batch_mode(
@@ -1826,41 +2301,74 @@ if app_mode == "🗂️ Batch Manual":
         generate_timestamp_fn=generate_timestamp_with_template,
         ocr_extract_text_fn=ocr_extract_text_gemini,
     )
+
     st.stop()
 
+
+# ============================================================
+# BATCH NPSN ONLINE
+# ============================================================
+
 if app_mode == "🗂️ Batch NPSN Online":
+
     try:
+
         import batch_npsn
+
     except (ImportError, KeyError) as exc:
+
         import logging as _pyx_logging
-        _pyx_logging.exception("Batch NPSN gagal diimpor")
-        st.error("Batch NPSN Online belum dapat dimuat. Menu lainnya tetap tersedia.")
-        st.caption(f"Tipe error: {type(exc).__name__}. Periksa Manage app → Logs.")
+
+        _pyx_logging.exception(
+            "Batch NPSN gagal diimpor"
+        )
+
+        st.error(
+            "Batch NPSN Online belum dapat dimuat. Menu lainnya tetap tersedia."
+        )
+
+        st.caption(
+            f"Tipe error: {type(exc).__name__}. Periksa Manage app → Logs."
+        )
+
         st.stop()
+
     batch_npsn.render_batch_mode(
         uploader_version=uploader_version,
         load_image_fn=load_pil_image_fixed_orientation,
         generate_timestamp_fn=generate_timestamp_with_template,
     )
+
     st.stop()
 
 
 # ============================================================
-# V9.4 WORKSPACE: input scrolls independently, preview at right
+# V9.4 WORKSPACE
 # ============================================================
 
-controls_col, preview_col = st.columns([1.05, 1.35], gap="large")
+controls_col, preview_col = st.columns(
+    [1.05, 1.35],
+    gap="large"
+)
+
+
+# ============================================================
+# INPUT & PENGATURAN
+# ============================================================
 
 with controls_col:
-    st.markdown("#### 🧰 Input & Pengaturan")
-    # V9.5.2: separate, always-addressable sections; no nested top-level tabs.
-    with st.container(border=False):
-        with st.container(border=True):
-            st.markdown("**📷 Foto utama**")
-            # ------------------------------------------------------------
-            # 1. UPLOAD FOTO UTAMA
-            # ------------------------------------------------------------
 
+    st.markdown("#### 🧰 Input & Pengaturan")
+
+    with st.container(border=False):
+
+        # ----------------------------------------------------
+        # FOTO UTAMA
+        # ----------------------------------------------------
+
+        with st.container(border=True):
+
+            st.markdown("**📷 Foto utama**")
             st.markdown("##### 1. Upload foto")
 
             image_cv = None
@@ -1872,22 +2380,24 @@ with controls_col:
                     "Pilih file foto (JPG, JPEG, PNG)",
                     type=["jpg", "jpeg", "png"],
                     key=f"photo_uploader_{uploader_version}",
-                    help="Foto akan dinormalisasi orientasi EXIF-nya secara otomatis agar watermark selalu tegak lurus."
+                    help=(
+                        "Foto akan dinormalisasi orientasi EXIF-nya "
+                        "secara otomatis agar watermark selalu tegak lurus."
+                    )
                 )
 
                 if photo_file is not None:
 
                     try:
 
-                        # Preview-only decode. Do not allocate 12MP RGB + NumPy
-                        # arrays on every Streamlit slider/key rerun.
-                        # Cache small UI pixels + EXIF-aware source dimensions
-                        # by immutable upload id. Export still reloads full pixels.
-                        photo_pil, (original_width, original_height) = cached_single_photo(
-                            photo_file, load_pil_image_fixed_orientation
+                        photo_pil, (
+                            original_width,
+                            original_height
+                        ) = cached_single_photo(
+                            photo_file,
+                            load_pil_image_fixed_orientation
                         )
-                        # UI accepts a bounded PIL image directly: no extra
-                        # NumPy buffer on every Streamlit widget rerun.
+
                         image_cv = photo_pil
 
                     except Exception as error:
@@ -1900,7 +2410,8 @@ with controls_col:
 
                     if image_cv is not None:
 
-                        height, width = original_height, original_width
+                        height = original_height
+                        width = original_width
 
                         col_name, col_res, col_aspect = st.columns(3)
 
@@ -1908,7 +2419,11 @@ with controls_col:
 
                             st.metric(
                                 "📄 File",
-                                photo_file.name if len(photo_file.name) <= 18 else photo_file.name[:15] + "..."
+                                (
+                                    photo_file.name
+                                    if len(photo_file.name) <= 18
+                                    else photo_file.name[:15] + "..."
+                                )
                             )
 
                         with col_res:
@@ -1920,30 +2435,50 @@ with controls_col:
 
                         with col_aspect:
 
-                            aspect = width / height if height > 0 else 1.0
-                            aspect_label = "Landscape" if aspect > 1.1 else ("Portrait" if aspect < 0.9 else "Square")
+                            aspect = (
+                                width / height
+                                if height > 0
+                                else 1.0
+                            )
+
+                            aspect_label = (
+                                "Landscape"
+                                if aspect > 1.1
+                                else (
+                                    "Portrait"
+                                    if aspect < 0.9
+                                    else "Square"
+                                )
+                            )
 
                             st.metric(
                                 "🧭 Orientasi",
                                 f"{aspect_label} ({aspect:.2f})"
                             )
 
-
                 else:
 
                     st.info(
-                        "📷 **Belum ada foto yang dipilih.** Silakan unggah foto utama yang ingin diberi watermark timestamp."
+                        "📷 **Belum ada foto yang dipilih.** "
+                        "Silakan unggah foto utama yang ingin diberi watermark timestamp."
                     )
 
 
+        # ----------------------------------------------------
+        # UKURAN & GAYA TEKS
+        # ----------------------------------------------------
+
         with st.container(border=True):
-            # V9.5.2: the size/font controls must be visible without opening tabs/expanders.
-            st.markdown("**🎨 Ukuran & gaya teks — langsung atur di sini**")
+
+            st.markdown(
+                "**🎨 Ukuran & gaya teks — langsung atur di sini**"
+            )
 
             with st.container(border=False):
 
                 st.caption(
-                    "Font yang digunakan: **AVHershey Simplex Medium**. Bold sekarang bisa diatur tingkat ketebalannya sendiri."
+                    "Font yang digunakan: **AVHershey Simplex Medium**. "
+                    "Bold sekarang bisa diatur tingkat ketebalannya sendiri."
                 )
 
                 size_mode_label = st.selectbox(
@@ -1954,48 +2489,73 @@ with controls_col:
                         "Fixed Pixel",
                     ],
                     index=0,
-                    help="Smart Uniform memakai sisi terpendek agar ukuran konsisten antara foto portrait dan landscape.",
+                    help=(
+                        "Smart Uniform memakai sisi terpendek agar ukuran "
+                        "konsisten antara foto portrait dan landscape."
+                    ),
                 )
 
                 if size_mode_label.startswith("Smart Uniform"):
+
                     selected_font_size_mode = "short_edge"
+
                 elif size_mode_label.startswith("% Lebar"):
+
                     selected_font_size_mode = "width"
+
                 else:
+
                     selected_font_size_mode = "fixed_px"
 
                 style_col1, style_col2 = st.columns([2, 1])
 
                 with style_col1:
+
                     if selected_font_size_mode == "fixed_px":
+
                         selected_fixed_font_size_px = st.number_input(
                             "Ukuran Timestamp (px)",
                             min_value=14,
                             max_value=400,
                             value=80,
                             step=1,
-                            help="Ukuran pixel tetap dan tidak mengikuti resolusi gambar.",
+                            help=(
+                                "Ukuran pixel tetap dan tidak mengikuti resolusi gambar."
+                            ),
                         )
-                        selected_font_size_percent = float(DEFAULT_FONT_SIZE_PERCENT)
+
+                        selected_font_size_percent = float(
+                            DEFAULT_FONT_SIZE_PERCENT
+                        )
+
                     else:
+
                         selected_font_size_percent = st.slider(
                             "Ukuran Timestamp (%)",
                             min_value=2.0,
                             max_value=8.0,
                             value=float(DEFAULT_FONT_SIZE_PERCENT),
                             step=0.1,
-                            help="Smart Uniform menghitung persen dari sisi terpendek; mode Legacy dari lebar foto.",
+                            help=(
+                                "Smart Uniform menghitung persen dari sisi terpendek; "
+                                "mode Legacy dari lebar foto."
+                            ),
                         )
+
                         selected_fixed_font_size_px = 80
 
                 with style_col2:
+
                     selected_bold_enabled = st.toggle(
                         "Bold",
                         value=False,
-                        help="Aktifkan penebalan font. Ketebalannya bisa diatur di bawah.",
+                        help=(
+                            "Aktifkan penebalan font. Ketebalannya bisa diatur di bawah."
+                        ),
                     )
 
                 if selected_bold_enabled:
+
                     selected_bold_strength_percent = st.slider(
                         "Ketebalan Bold",
                         min_value=1,
@@ -2004,7 +2564,9 @@ with controls_col:
                         step=1,
                         help="1 = sangat tipis, 100 = paling tebal.",
                     )
+
                 else:
+
                     selected_bold_strength_percent = 25
 
                 size_preview = (
@@ -2012,18 +2574,29 @@ with controls_col:
                     if selected_font_size_mode == "fixed_px"
                     else f"{selected_font_size_percent:.1f}%"
                 )
+
                 st.caption(
-                    f"Preview setting: Font **{'DejaVu Sans · Kamera GPS' if st.session_state.get('pyx_geotag_template') == TEMPLATE_CAMERA_GPS else 'AVHershey Simplex Medium'}** | Metode **{size_mode_label}** | Ukuran **{size_preview}** | "
-                    f"Bold: **{'Aktif' if selected_bold_enabled else 'Nonaktif'}**"
-                    + (f" | Ketebalan: **{selected_bold_strength_percent}%**" if selected_bold_enabled else "")
+                    f"Preview setting: Font "
+                    f"**{'DejaVu Sans · Kamera GPS' if st.session_state.get('pyx_geotag_template') == TEMPLATE_CAMERA_GPS else 'AVHershey Simplex Medium'}** "
+                    f"| Metode **{size_mode_label}** "
+                    f"| Ukuran **{size_preview}** "
+                    f"| Bold: **{'Aktif' if selected_bold_enabled else 'Nonaktif'}**"
+                    +
+                    (
+                        f" | Ketebalan: **{selected_bold_strength_percent}%**"
+                        if selected_bold_enabled
+                        else ""
+                    )
                 )
 
-        with st.container(border=True):
-            st.markdown("**🔎 OCR & teks timestamp**")
-            # ------------------------------------------------------------
-            # 2. MASUKKAN TIMESTAMP
-            # ------------------------------------------------------------
 
+        # ----------------------------------------------------
+        # OCR & TEKS TIMESTAMP
+        # ----------------------------------------------------
+
+        with st.container(border=True):
+
+            st.markdown("**🔎 OCR & teks timestamp**")
             st.markdown("##### 2. Teks timestamp & OCR")
 
             with st.container(border=True):
@@ -2031,13 +2604,16 @@ with controls_col:
                 with st.container(border=False):
 
                     st.caption(
-                        "💡 Format lama (koordinat di awal) atau format baru (koordinat di akhir) "
-                        "**terdeteksi otomatis**, tanpa pilih template. Alamat bisa 1, 2, 3, "
-                        "atau lebih baris; hasil OCR tetap dipisah sesuai tampilan di gambar. "
-                        "Font dan posisi Original kiri bawah tidak berubah."
+                        "💡 Format lama (koordinat di awal) atau format baru "
+                        "(koordinat di akhir) **terdeteksi otomatis**, tanpa pilih template. "
+                        "Alamat bisa 1, 2, 3, atau lebih baris; hasil OCR tetap dipisah "
+                        "sesuai tampilan di gambar. Font dan posisi Original kiri bawah tidak berubah."
                     )
 
-                with st.expander("📸 OCR screenshot — tempel atau upload", expanded=False):
+                with st.expander(
+                    "📸 OCR screenshot — tempel atau upload",
+                    expanded=False
+                ):
 
                     gemini_api_key = st.secrets.get(
                         "GEMINI_API_KEY",
@@ -2050,11 +2626,12 @@ with controls_col:
                             "⚠️ **`GEMINI_API_KEY` belum dikonfigurasi di Streamlit Secrets.** "
                             "Fitur OCR otomatis membutuhkan API key di pengaturan Secrets."
                         )
+
                     else:
 
                         st.caption(
-                            "✨ **Gemini OCR Siap.** Screenshot area timestamp (Win+Shift+S / Cmd+Shift+4), "
-                            "lalu paste di bawah atau unggah filenya."
+                            "✨ **Gemini OCR Siap.** Screenshot area timestamp "
+                            "(Win+Shift+S / Cmd+Shift+4), lalu paste di bawah atau unggah filenya."
                         )
 
                     col_paste_btn, col_upload_ocr = st.columns([1, 1])
@@ -2062,17 +2639,29 @@ with controls_col:
                     with col_paste_btn:
 
                         if pbutton is None:
+
                             paste_result = None
-                            st.caption("Paste clipboard tidak tersedia; silakan upload screenshot.")
+
+                            st.caption(
+                                "Paste clipboard tidak tersedia; silakan upload screenshot."
+                            )
+
                         else:
+
                             try:
+
                                 paste_result = pbutton(
                                     label="📋 Klik lalu Tekan Ctrl+V (Paste)",
                                     key=f"screenshot_paste_{uploader_version}"
                                 )
+
                             except (ImportError, KeyError):
+
                                 paste_result = None
-                                st.caption("Komponen paste bermasalah; upload screenshot tetap tersedia.")
+
+                                st.caption(
+                                    "Komponen paste bermasalah; upload screenshot tetap tersedia."
+                                )
 
                     with col_upload_ocr:
 
@@ -2085,7 +2674,10 @@ with controls_col:
 
                     screenshot_image = None
 
-                    if paste_result is not None and getattr(paste_result, "image_data", None) is not None:
+                    if (
+                        paste_result is not None
+                        and getattr(paste_result, "image_data", None) is not None
+                    ):
 
                         try:
 
@@ -2119,27 +2711,29 @@ with controls_col:
 
                     if screenshot_image is not None:
 
-                        compact_preview(screenshot_image, caption="Screenshot OCR", bounds=(460, 150))
+                        compact_preview(
+                            screenshot_image,
+                            caption="Screenshot OCR",
+                            bounds=(460, 150)
+                        )
 
-                        # ----------------------------------------------------
-                        # Jalankan OCR OTOMATIS begitu ada screenshot baru
-                        # ----------------------------------------------------
-
-                        # Hash source bytes without recompressing the PNG on
-                        # every Streamlit UI rerun (OCR function unchanged).
                         has_pasted_image = bool(
                             paste_result is not None
                             and getattr(paste_result, "image_data", None) is not None
                         )
+
                         screenshot_signature = screenshot_fingerprint(
                             screenshot_image,
-                            upload_bytes=(screenshot_file.getvalue()
-                                          if screenshot_file is not None and not has_pasted_image
-                                          else None),
+                            upload_bytes=(
+                                screenshot_file.getvalue()
+                                if screenshot_file is not None and not has_pasted_image
+                                else None
+                            ),
                         )
 
                         already_processed = (
-                            st.session_state.last_ocr_signature == screenshot_signature
+                            st.session_state.last_ocr_signature
+                            == screenshot_signature
                         )
 
                         col_ocr_status, col_ocr_button = st.columns([3, 1])
@@ -2155,7 +2749,10 @@ with controls_col:
 
                         should_run_ocr = (
                             gemini_api_key
-                            and (not already_processed or rerun_ocr_clicked)
+                            and (
+                                not already_processed
+                                or rerun_ocr_clicked
+                            )
                         )
 
                         if should_run_ocr:
@@ -2164,26 +2761,41 @@ with controls_col:
 
                                 with col_ocr_status:
 
-                                    with st.spinner("⏳ Meminta Gemini membaca teks timestamp..."):
+                                    with st.spinner(
+                                        "⏳ Meminta Gemini membaca teks timestamp..."
+                                    ):
 
                                         ocr_result = ocr_extract_text_gemini(
                                             screenshot_image,
                                             gemini_api_key
                                         )
 
-                                st.session_state.last_ocr_signature = screenshot_signature
+                                st.session_state.last_ocr_signature = (
+                                    screenshot_signature
+                                )
 
                                 if ocr_result:
 
-                                    # OCR langsung mengisi baris koordinat & timestamp acuan.
-                                    # Jangan membulatkan digit/menebak angka hasil OCR.
-                                    cleaned_ocr = normalize_ocr_lines(ocr_result)
-                                    st.session_state[timestamp_key] = cleaned_ocr
-                                    st.session_state[coordinate_key] = first_nonempty_line(cleaned_ocr)
-                                    st.session_state.generated_result = None
-                                    st.session_state[f"last_ocr_raw_{uploader_version}"] = ocr_result
+                                    cleaned_ocr = normalize_ocr_lines(
+                                        ocr_result
+                                    )
 
-                                    _pyx_record_event("ocr_satu_foto")
+                                    st.session_state[timestamp_key] = cleaned_ocr
+
+                                    st.session_state[coordinate_key] = (
+                                        first_nonempty_line(cleaned_ocr)
+                                    )
+
+                                    st.session_state.generated_result = None
+
+                                    st.session_state[
+                                        f"last_ocr_raw_{uploader_version}"
+                                    ] = ocr_result
+
+                                    _pyx_record_event(
+                                        "ocr_satu_foto"
+                                    )
+
                                     st.success(
                                         "✅ OCR berhasil. Kolom koordinat dan teks timestamp sudah terisi otomatis."
                                     )
@@ -2192,28 +2804,40 @@ with controls_col:
 
                                 else:
 
-                                    st.warning("⚠️ Gemini tidak mengembalikan teks apapun.")
+                                    st.warning(
+                                        "⚠️ Gemini tidak mengembalikan teks apapun."
+                                    )
 
                             except Exception as error:
 
-                                st.error(f"❌ ERROR OCR GEMINI: {error}")
+                                st.error(
+                                    f"❌ ERROR OCR GEMINI: {error}"
+                                )
 
                         elif already_processed:
 
-                            st.caption("✅ Screenshot ini sudah berhasil di-OCR.")
+                            st.caption(
+                                "✅ Screenshot ini sudah berhasil di-OCR."
+                            )
 
-                # --------------------------------------------------------
-                # KOTAK INPUT TEXT TIMESTAMP DENGAN LIVE VALIDATOR
-                # --------------------------------------------------------
 
-                st.markdown("**✍️ Koordinat & teks yang akan dicetak**")
+                # ----------------------------------------------------
+                # INPUT KOORDINAT & TIMESTAMP
+                # ----------------------------------------------------
+
+                st.markdown(
+                    "**✍️ Koordinat & teks yang akan dicetak**"
+                )
 
                 st.text_input(
                     "📍 Koordinat — otomatis dari OCR (bisa dikoreksi)",
                     key=coordinate_key,
                     on_change=sync_coordinate_into_timestamp,
                     placeholder="-6.5500687, 107.4378152",
-                    help="Koordinat otomatis terdeteksi di baris mana pun. Koreksi mengganti hanya baris GPS.",
+                    help=(
+                        "Koordinat otomatis terdeteksi di baris mana pun. "
+                        "Koreksi mengganti hanya baris GPS."
+                    ),
                 )
 
                 timestamp_text = st.text_area(
@@ -2226,211 +2850,308 @@ with controls_col:
                     ),
                     key=timestamp_key,
                     on_change=sync_coordinate_from_timestamp,
-                    help="Menerima 3, 4, 5, atau lebih baris OCR. Tata letak baris dan urutan tetap mengikuti gambar."
+                    help=(
+                        "Menerima 3, 4, 5, atau lebih baris OCR. "
+                        "Tata letak baris dan urutan tetap mengikuti gambar."
+                    )
                 )
 
-                if timestamp_text.strip() and not coordinate_from_ocr(timestamp_text):
+                if (
+                    timestamp_text.strip()
+                    and not coordinate_from_ocr(timestamp_text)
+                ):
+
                     st.warning(
                         "⚠️ Tidak ditemukan tepat satu koordinat latitude, longitude yang valid. "
                         "Boleh di baris pertama atau terakhir. Periksa angka OCR."
                     )
 
-                if st.session_state.get(f"last_ocr_raw_{uploader_version}"):
-                    with st.expander("🔎 Lihat hasil OCR mentah (untuk pengecekan)", expanded=False):
-                        st.code(st.session_state[f"last_ocr_raw_{uploader_version}"], language=None)
+                if st.session_state.get(
+                    f"last_ocr_raw_{uploader_version}"
+                ):
 
-                # Validasi visual baris input
-                raw_lines = [line.strip() for line in timestamp_text.splitlines() if line.strip()]
+                    with st.expander(
+                        "🔎 Lihat hasil OCR mentah (untuk pengecekan)",
+                        expanded=False
+                    ):
+
+                        st.code(
+                            st.session_state[
+                                f"last_ocr_raw_{uploader_version}"
+                            ],
+                            language=None
+                        )
+
+                raw_lines = [
+                    line.strip()
+                    for line in timestamp_text.splitlines()
+                    if line.strip()
+                ]
 
                 if len(raw_lines) > 0:
-                    st.caption(f"🟢 **Format siap**: Terdeteksi {len(raw_lines)} baris non-kosong.")
+
+                    st.caption(
+                        f"🟢 **Format siap**: Terdeteksi {len(raw_lines)} baris non-kosong."
+                    )
 
 
-    # V9.5 UI-only freshness token: no timestamp generation logic is changed.
-    v95_single_params = {
-        'timestamp': timestamp_text,
-        'template': st.session_state.get('pyx_geotag_template', TEMPLATE_CLASSIC),
-        'font_size_percent': selected_font_size_percent,
-        'font_size_mode': selected_font_size_mode,
-        'fixed_font_size_px': selected_fixed_font_size_px,
-        'bold_enabled': selected_bold_enabled,
-        'bold_strength_percent': selected_bold_strength_percent,
-    }
-    v95_single_signature = input_signature([photo_file] if photo_file is not None else [], v95_single_params)
-    v95_single_stale = output_is_stale(
-        st.session_state.get('v95_last_generated_single'), v95_single_signature)
+# ============================================================
+# SINGLE PHOTO FRESHNESS TOKEN
+# ============================================================
 
-    # Generate stays outside the scrolling settings container.
-    # ------------------------------------------------------------
-    # 4. GENERATE ACTION
-    # ------------------------------------------------------------
+v95_single_params = {
+    'timestamp': timestamp_text,
+    'template': st.session_state.get(
+        'pyx_geotag_template',
+        TEMPLATE_CLASSIC
+    ),
+    'font_size_percent': selected_font_size_percent,
+    'font_size_mode': selected_font_size_mode,
+    'fixed_font_size_px': selected_fixed_font_size_px,
+    'bold_enabled': selected_bold_enabled,
+    'bold_strength_percent': selected_bold_strength_percent,
+}
 
-    st.markdown("##### 3. Generate")
+v95_single_signature = input_signature(
+    [photo_file] if photo_file is not None else [],
+    v95_single_params
+)
 
-    photo_ready = image_cv is not None
-    timestamp_ready = bool(timestamp_text.strip())
+v95_single_stale = output_is_stale(
+    st.session_state.get('v95_last_generated_single'),
+    v95_single_signature
+)
 
-    with st.container(border=True):
 
-        if not photo_ready or not timestamp_ready:
+# ============================================================
+# GENERATE ACTION
+# ============================================================
 
-            missing = []
+st.markdown("##### 3. Generate")
 
-            if not photo_ready:
-                missing.append("Upload Foto Utama (Langkah 1)")
+photo_ready = image_cv is not None
+timestamp_ready = bool(timestamp_text.strip())
 
-            if not timestamp_ready:
-                missing.append("Teks Timestamp (Langkah 2)")
+with st.container(border=True):
 
-            st.info("⏳ **Menunggu input**: Lengkapi " + " & ".join(missing) + " untuk mengaktifkan tombol.")
+    if not photo_ready or not timestamp_ready:
 
-        generate_clicked = st.button(
-            "🚀 GENERATE TIMESTAMP SEKARANG",
-            type="primary",
-            disabled=not (photo_ready and timestamp_ready),
-            use_container_width=True
+        missing = []
+
+        if not photo_ready:
+            missing.append("Upload Foto Utama (Langkah 1)")
+
+        if not timestamp_ready:
+            missing.append("Teks Timestamp (Langkah 2)")
+
+        st.info(
+            "⏳ **Menunggu input**: Lengkapi "
+            + " & ".join(missing)
+            + " untuk mengaktifkan tombol."
         )
 
-        if generate_clicked:
+    generate_clicked = st.button(
+        "🚀 GENERATE TIMESTAMP SEKARANG",
+        type="primary",
+        disabled=not (photo_ready and timestamp_ready),
+        use_container_width=True
+    )
 
-            try:
+    if generate_clicked:
 
-                with image_job_slot(), st.spinner("🖌️ Sedang merender font Hershey Simplex & menggambar timestamp..."):
+        try:
 
-                    photo_file.seek(0)
-                    full_resolution_cv = np.array(load_pil_image_fixed_orientation(photo_file))
-                    pil_image, info = generate_timestamp_with_template(
-                        full_resolution_cv,
-                        timestamp_text,
-                        font_size_percent=selected_font_size_percent,
-                        font_size_mode=selected_font_size_mode,
-                        fixed_font_size_px=selected_fixed_font_size_px,
-                        bold_enabled=selected_bold_enabled,
-                        bold_strength_percent=selected_bold_strength_percent,
-                    )
+            with image_job_slot(), st.spinner(
+                "🖌️ Sedang merender font Hershey Simplex & menggambar timestamp..."
+            ):
 
-                # ----------------------------------------------------
-                # SIAPKAN FILE UNTUK DOWNLOAD
-                # ----------------------------------------------------
+                photo_file.seek(0)
 
-                name, ext = os.path.splitext(
-                    photo_file.name
+                full_resolution_cv = np.array(
+                    load_pil_image_fixed_orientation(photo_file)
                 )
 
-                if not ext:
-
-                    ext = ".jpg"
-
-                random_word = (
-                    secrets.choice(RANDOM_WORD_LIST_A) +
-                    secrets.choice(RANDOM_WORD_LIST_B)
+                pil_image, info = generate_timestamp_with_template(
+                    full_resolution_cv,
+                    timestamp_text,
+                    font_size_percent=selected_font_size_percent,
+                    font_size_mode=selected_font_size_mode,
+                    fixed_font_size_px=selected_fixed_font_size_px,
+                    bold_enabled=selected_bold_enabled,
+                    bold_strength_percent=selected_bold_strength_percent,
                 )
 
-                output_file_name = (
-                    name +
-                    "_" +
-                    random_word +
-                    ext
+            # ------------------------------------------------
+            # SIAPKAN FILE DOWNLOAD
+            # ------------------------------------------------
+
+            name, ext = os.path.splitext(
+                photo_file.name
+            )
+
+            if not ext:
+                ext = ".jpg"
+
+            random_word = (
+                secrets.choice(RANDOM_WORD_LIST_A)
+                +
+                secrets.choice(RANDOM_WORD_LIST_B)
+            )
+
+            output_file_name = (
+                name
+                +
+                "_"
+                +
+                random_word
+                +
+                ext
+            )
+
+            result_rgb = np.array(
+                pil_image
+            )
+
+            result_cv = cv2.cvtColor(
+                result_rgb,
+                cv2.COLOR_RGB2BGR
+            )
+
+            if ext.lower() in [
+                ".jpg",
+                ".jpeg"
+            ]:
+
+                encode_success, encoded_bytes = cv2.imencode(
+                    ext,
+                    result_cv,
+                    [
+                        cv2.IMWRITE_JPEG_QUALITY,
+                        95
+                    ]
                 )
 
-                result_rgb = np.array(
-                    pil_image
+                mime_type = "image/jpeg"
+
+            else:
+
+                encode_success, encoded_bytes = cv2.imencode(
+                    ext,
+                    result_cv
                 )
 
-                result_cv = cv2.cvtColor(
-                    result_rgb,
-                    cv2.COLOR_RGB2BGR
+                mime_type = "image/png"
+
+            if encode_success:
+
+                generated_preview = pil_image.copy()
+
+                generated_preview.thumbnail(
+                    (1600, 1600),
+                    Image.Resampling.LANCZOS
                 )
 
-                if ext.lower() in [
-                    ".jpg",
-                    ".jpeg"
-                ]:
+                st.session_state.generated_result = {
+                    "pil_image": generated_preview,
+                    "info": info,
+                    "output_file_name": output_file_name,
+                    "encoded_bytes": encoded_bytes.tobytes(),
+                    "mime_type": mime_type,
+                }
 
-                    encode_success, encoded_bytes = cv2.imencode(
-                        ext,
-                        result_cv,
-                        [
-                            cv2.IMWRITE_JPEG_QUALITY,
-                            95
-                        ]
-                    )
+                st.session_state['v95_last_generated_single'] = (
+                    v95_single_signature
+                )
 
-                    mime_type = "image/jpeg"
+                _pyx_record_event(
+                    "generate_satu_foto"
+                )
 
-                else:
+                st.rerun()
 
-                    encode_success, encoded_bytes = cv2.imencode(
-                        ext,
-                        result_cv
-                    )
+            else:
 
-                    mime_type = "image/png"
+                st.error(
+                    "❌ Gagal encode gambar hasil."
+                )
 
-                if encode_success:
+        except Exception as error:
 
-                    # The download keeps original encoded pixels; only the UI
-                    # snapshot is downsized, freeing large RGB frames after rerun.
-                    generated_preview = pil_image.copy()
-                    generated_preview.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
-                    st.session_state.generated_result = {
-                        "pil_image": generated_preview,
-                        "info": info,
-                        "output_file_name": output_file_name,
-                        "encoded_bytes": encoded_bytes.tobytes(),
-                        "mime_type": mime_type,
-                    }
-                    st.session_state['v95_last_generated_single'] = v95_single_signature
-                    _pyx_record_event("generate_satu_foto")
+            st.error(
+                f"❌ Terjadi kesalahan: {error}"
+            )
 
-                    st.rerun()
 
-                else:
-
-                    st.error("❌ Gagal encode gambar hasil.")
-
-            except Exception as error:
-
-                st.error(f"❌ Terjadi kesalahan: {error}")
+# ============================================================
+# PREVIEW & HASIL
+# ============================================================
 
 with preview_col:
+
     st.markdown("#### 🖼️ Preview & Hasil")
+
     if v95_single_stale:
-        st.warning("⚠️ Input diubah sejak Generate terakhir. Hasil lama tidak lagi sesuai; silakan Generate ulang.")
-    with st.container(border=True):
-        single_preview(
-            image_cv, st.session_state.generated_result,
-            timestamp_text, generate_timestamp_with_template,
-            {name: value for name, value in v95_single_params.items() if name != 'timestamp'},
-            v95_single_signature, st.session_state.get('v95_last_generated_single'),
-            uploader_version,
-            source_scale=(max(image_cv.size) / max(width, height)) if image_cv is not None else 1.0,
+
+        st.warning(
+            "⚠️ Input diubah sejak Generate terakhir. "
+            "Hasil lama tidak lagi sesuai; silakan Generate ulang."
         )
+
+    with st.container(border=True):
+
+        single_preview(
+            image_cv,
+            st.session_state.generated_result,
+            timestamp_text,
+            generate_timestamp_with_template,
+            {
+                name: value
+                for name, value in v95_single_params.items()
+                if name != 'timestamp'
+            },
+            v95_single_signature,
+            st.session_state.get('v95_last_generated_single'),
+            uploader_version,
+            source_scale=(
+                max(image_cv.size) / max(width, height)
+                if image_cv is not None
+                else 1.0
+            ),
+        )
+
     if st.session_state.generated_result is None:
+
         with st.container(border=True):
-            st.caption("Hasil unduhan muncul setelah Generate. Live Preview di atas selalu mengikuti input saat ini.")
+
+            st.caption(
+                "Hasil unduhan muncul setelah Generate. "
+                "Live Preview di atas selalu mengikuti input saat ini."
+            )
+
     else:
-        # ------------------------------------------------------------
-        # 4. HASIL (PERSIST DI SESSION STATE)
-        # ------------------------------------------------------------
 
         result = st.session_state.generated_result
 
         if result is not None:
 
-    
-
             with st.container(border=True):
 
                 if not v95_single_stale:
-                    st.success("🎉 **Timestamp Berhasil Digambar!** Foto siap diunduh dengan kualitas tinggi.")
+
+                    st.success(
+                        "🎉 **Timestamp Berhasil Digambar!** "
+                        "Foto siap diunduh dengan kualitas tinggi."
+                    )
 
                 col_download, col_reset = st.columns([2, 1])
 
                 with col_download:
 
                     st.download_button(
-                        label=f"⬇️ DOWNLOAD FOTO ({result['output_file_name']})",
+                        label=(
+                            f"⬇️ DOWNLOAD FOTO "
+                            f"({result['output_file_name']})"
+                        ),
                         data=result["encoded_bytes"],
                         file_name=result["output_file_name"],
                         mime=result["mime_type"],
@@ -2450,7 +3171,6 @@ with preview_col:
                         reset_app()
                         st.rerun()
 
-
                 if result["info"].get("auto_fit_applied"):
 
                     st.info(
@@ -2459,13 +3179,20 @@ with preview_col:
                         "tetap muat & tidak kepotong."
                     )
 
-                with st.expander("📊 Detail Teks & Parameter Rendering", expanded=False):
+                with st.expander(
+                    "📊 Detail Teks & Parameter Rendering",
+                    expanded=False
+                ):
 
                     info = result["info"]
 
                     formatted_lines_html = "<br>".join(
-                        [f"{index + 1}. <code>{line}</code>" for index, line in enumerate(info["lines"])]
+                        [
+                            f"{index + 1}. <code>{line}</code>"
+                            for index, line in enumerate(info["lines"])
+                        ]
                     )
+
                     st.markdown(
                         f"""
                         <div class="info-card">
@@ -2479,35 +3206,77 @@ with preview_col:
                     m_col1, m_col2, m_col3, m_col4, m_col5 = st.columns(5)
 
                     with m_col1:
-                        st.metric("Font Size", f"{info['font_size']} px")
+
+                        st.metric(
+                            "Font Size",
+                            f"{info['font_size']} px"
+                        )
+
                     with m_col2:
-                        if info.get("sizing_basis") in {"fixed_px", "batch_lock_px"}:
-                            st.metric("Ukuran Dasar", f"{info['initial_font_size']} px")
+
+                        if info.get("sizing_basis") in {
+                            "fixed_px",
+                            "batch_lock_px"
+                        }:
+
+                            st.metric(
+                                "Ukuran Dasar",
+                                f"{info['initial_font_size']} px"
+                            )
+
                         else:
-                            st.metric("Ukuran Dasar", f"{info['font_size_percent']:.1f}%")
+
+                            st.metric(
+                                "Ukuran Dasar",
+                                f"{info['font_size_percent']:.1f}%"
+                            )
+
                     with m_col3:
-                        st.metric("Bold", "Ya" if info['bold_enabled'] else "Tidak")
+
+                        st.metric(
+                            "Bold",
+                            "Ya" if info['bold_enabled'] else "Tidak"
+                        )
+
                     with m_col4:
-                        st.metric("Jumlah Baris", f"{info['line_count']}")
+
+                        st.metric(
+                            "Jumlah Baris",
+                            f"{info['line_count']}"
+                        )
+
                     with m_col5:
-                        st.metric("Margin Bawah", f"{info['bottom_margin']} px")
+
+                        st.metric(
+                            "Margin Bawah",
+                            f"{info['bottom_margin']} px"
+                        )
 
                     st.caption(
-                        f"• Font: {info['font_name']} | Mode: {info['bold_mode']} | Bold: {info.get('bold_strength_percent', 0)}% ({info.get('bold_strength_px', 0)}px) | Scale Ratio: {info['scale_ratio']:.4f} | "
-                        f"Outline Width: {info['outline_width']}px | Line Spacing: {info['line_spacing']}px | "
-                        f"Letter Spacing: {info['letter_spacing']:.2f}px | Auto-fit: {'Ya' if info['auto_fit_applied'] else 'Tidak perlu'}"
+                        f"• Font: {info['font_name']} "
+                        f"| Mode: {info['bold_mode']} "
+                        f"| Bold: {info.get('bold_strength_percent', 0)}% "
+                        f"({info.get('bold_strength_px', 0)}px) "
+                        f"| Scale Ratio: {info['scale_ratio']:.4f} "
+                        f"| Outline Width: {info['outline_width']}px "
+                        f"| Line Spacing: {info['line_spacing']}px "
+                        f"| Letter Spacing: {info['letter_spacing']:.2f}px "
+                        f"| Auto-fit: "
+                        f"{'Ya' if info['auto_fit_applied'] else 'Tidak perlu'}"
                     )
 
                     if info.get("vertical_overflow_warning"):
+
                         st.warning(
-                            "⚠️ Jumlah baris cukup banyak untuk ukuran saat ini, jadi bagian atas timestamp berpotensi terlalu naik. "
+                            "⚠️ Jumlah baris cukup banyak untuk ukuran saat ini, "
+                            "jadi bagian atas timestamp berpotensi terlalu naik. "
                             "Kalau perlu, kecilkan ukuran timestamp atau kurangi jumlah baris."
                         )
 
 
-# ------------------------------------------------------------
+# ============================================================
 # FOOTER & CREDITS
-# ------------------------------------------------------------
+# ============================================================
 
 st.markdown("---")
 
