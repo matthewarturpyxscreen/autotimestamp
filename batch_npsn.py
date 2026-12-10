@@ -350,12 +350,12 @@ def _parse_kemendikdasmen_npsn_html(html_text, requested_npsn, source_url):
         abs(latitude) < 1e-12 and abs(longitude) < 1e-12
     )
 
+    
     desa_pretty = _pretty_region(desa)
     kecamatan_pretty = _pretty_region(kecamatan)
     kab_pretty = _pretty_region(kabupaten_kota)
     prov_pretty = _pretty_region(provinsi)
-
-    first_part = desa_pretty or kecamatan_pretty
+    
     location_parts = []
     
     if desa_pretty:
