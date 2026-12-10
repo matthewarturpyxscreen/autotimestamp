@@ -298,10 +298,19 @@ def _parse_kemendikdasmen_npsn_html(html_text, requested_npsn, source_url):
         tokens,
         ["Desa/Kelurahan", "Desa / Kelurahan", "Kelurahan/Desa"],
     )
+
     kecamatan = _extract_token_value(
         tokens,
-        ["Kecamatan/Kota (LN)", "Kecamatan", "Kec."],
+        [
+            "Kecamatan/Kota (LN)",
+            "Kecamatan / Kota (LN)",
+            "Kecamatan/Kota",
+            "Kecamatan / Kota",
+            "Kecamatan",
+            "Kec.",
+        ],
     )
+
     kabupaten_kota = _extract_token_value(
         tokens,
         [
