@@ -356,13 +356,26 @@ def _parse_kemendikdasmen_npsn_html(html_text, requested_npsn, source_url):
     prov_pretty = _pretty_region(provinsi)
 
     first_part = desa_pretty or kecamatan_pretty
-    location_parts = [part for part in [first_part, kab_pretty, prov_pretty] if part]
-
+    location_parts = []
+    
+    if desa_pretty:
+        location_parts.append(desa_pretty)
+    
+    if kecamatan_pretty:
+        location_parts.append(f"Kec. {kecamatan_pretty}")
+    
+    if kab_pretty:
+        location_parts.append(f"Kab. {kab_pretty}")
+    
+    if prov_pretty:
+        location_parts.append(f"Prov. {prov_pretty}")
+    
     if len(location_parts) < 2:
         raise ValueError(
-            "Data wilayah dari Referensi Data belum cukup untuk membentuk lokasi timestamp."
+            "Data wilayah dari Referensi Data belum cukup "
+            "untuk membentuk lokasi timestamp."
         )
-
+    
     location = ", ".join(location_parts)
 
     return {
